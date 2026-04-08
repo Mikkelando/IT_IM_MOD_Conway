@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conway's Game of Life</title>
+<style>
+  :root {
+    --bg: #0f0f1a;
+    --panel: #1a1a2e;
+    --border: #2a2a4a;
+    --accent: #00d4aa;
+    --accent2: #00a888;
+    --text: #e0e0e0;
+    --muted: #888;
+    --danger: #ff4466;
+    --cell-alive: #00d4aa;
+    --cell-dead: #1e1e37;
+    --grid-line: #2a2a4a;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px;
+  }
+  h1 { font-size: 1.4em; margin-bottom: 12px; color: var(--accent); }
+  .layout {
+    display: flex;
+    gap: 16px;
+    max-width: 1200px;
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .sidebar {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    width: 240px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sidebar h3 {
+    font-size: 0.85em;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 6px;
+  }
+  .main-area {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  #gridCanvas {
+    border: 2px solid var(--border);
+    border-radius: 6px;
+    cursor: crosshair;
+    image-rendering: pixelated;
+  }
+  .controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  button {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.85em;
+    transition: all 0.15s;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button:active { transform: scale(0.97); }
+  button.primary {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  button.primary:hover { background: var(--accent2); }
+  button.danger { border-color: var(--danger); color: var(--danger); }
+  button.danger:hover { background: var(--danger); color: #fff; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  input[type=range] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+  input[type=number], select {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 6px 8px;
+    width: 100%;
+    font-size: 0.9em;
+  }
+  label {
+    font-size: 0.85em;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .stat {
+    font-size: 1.3em;
+    color: var(--accent);
+    font-weight: 700;
+    text-align: center;
+  }
+  .stat-label { font-size: 0.75em; color: var(--muted); text-align: center; }
+  .stats-row {
+    display: flex;
+    gap: 16px;
+    justify-content: center;
+  }
+  #chartCanvas {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    width: 660px;
+    height: 220px;
+  }
+  .preset-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+  }
+  .preset-grid button { font-size: 0.78em; padding: 6px 4px; }
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: var(--accent);
+    color: var(--bg);
+    padding: 12px 20px;
+    border-radius: 8px;
+    font-weight: 600;
+    transform: translateY(100px);
+    opacity: 0;
+    transition: all 0.3s;
+    z-index: 100;
+  }
+  .toast.show { transform: translateY(0); opacity: 1; }
+  .mode-indicator {
+    font-size: 0.8em;
+    padding: 4px 8px;
+    border-radius: 4px;
+    text-align: center;
+  }
+  .mode-draw { background: rgba(0,212,170,0.15); color: var(--accent); }
+  .mode-erase { background: rgba(255,68,102,0.15); color: var(--danger); }
+  .checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85em;
+  }
+  .checkbox-row input { accent-color: var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>Conway's Game of Life</h1>
+
+<div class="layout">
+  <!-- Left sidebar -->
+  <div class="sidebar">
+    <h3>Grid</h3>
+    <label>Rows <input type="number" id="rowsInput" value="30" min="5" max="100"></label>
+    <label>Cols <input type="number" id="colsInput" value="40" min="5" max="100"></label>
+    <button onclick="resizeGrid()">Apply Size</button>
+    <div class="checkbox-row">
+      <input type="checkbox" id="wrapCheck">
+      <label for="wrapCheck">Toroidal (wrap edges)</label>
+    </div>
+
+    <h3>Speed</h3>
+    <label>Delay: <span id="speedVal">100</span> ms</label>
+    <input type="range" id="speedRange" min="30" max="1000" value="100" step="10"
+           oninput="speed=+this.value; document.getElementById('speedVal').textContent=this.value">
+
+    <h3>Generations</h3>
+    <label>Run for N gens:</label>
+    <input type="number" id="maxGensInput" value="50" min="1" max="10000">
+    <button onclick="runN()">Run N</button>
+
+    <h3>Presets</h3>
+    <div class="preset-grid">
+      <button onclick="loadPreset('glider')">Glider</button>
+      <button onclick="loadPreset('blinker')">Blinker</button>
+      <button onclick="loadPreset('beacon')">Beacon</button>
+    </div>
+    <button onclick="randomFill()">Random Fill</button>
+
+    <h3>Save</h3>
+    <button onclick="saveFrames(false)">Save Frames (PNG)</button>
+    <button onclick="saveFrames(true)">Save Video</button>
+    <div id="saveStatus" style="font-size:0.8em; color:var(--muted)"></div>
+  </div>
+
+  <!-- Main area -->
+  <div class="main-area">
+    <div class="controls">
+      <button class="primary" id="playBtn" onclick="togglePlay()">&#9654; Play</button>
+      <button onclick="step()">Step</button>
+      <button class="danger" onclick="clearGrid()">Clear</button>
+      <div id="modeIndicator" class="mode-indicator mode-draw">LMB: Draw &nbsp; RMB: Erase</div>
+    </div>
+
+    <canvas id="gridCanvas"></canvas>
+
+    <div class="stats-row">
+      <div><div class="stat" id="genStat">0</div><div class="stat-label">Generation</div></div>
+      <div><div class="stat" id="aliveStat">0</div><div class="stat-label">Alive Cells</div></div>
+      <div><div class="stat" id="totalStat">0</div><div class="stat-label">Total Cells</div></div>
+    </div>
+
+    <canvas id="chartCanvas" width="660" height="220"></canvas>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ---- State ----
+let rows = 30, cols = 40, cellPx = 16;
+let grid = [], running = false, generation = 0, speed = 100;
+let history = []; // for saving
+let popHistory = []; // population over time
+let timerId = null;
+let drawing = false, drawVal = 1;
+
+const canvas = document.getElementById('gridCanvas');
+const ctx = canvas.getContext('2d');
+const chart = document.getElementById('chartCanvas');
+const chartCtx = chart.getContext('2d');
+
+// ---- Grid ----
+function makeGrid(r, c, fill = 0) {
+  return Array.from({length: r}, () => Array(c).fill(fill));
+}
+
+function resizeGrid() {
+  rows = Math.max(5, Math.min(100, +document.getElementById('rowsInput').value || 30));
+  cols = Math.max(5, Math.min(100, +document.getElementById('colsInput').value || 40));
+  stop();
+  grid = makeGrid(rows, cols);
+  generation = 0;
+  history = [];
+  popHistory = [];
+  updateCanvas();
+  updateStats();
+  drawChart();
+}
+
+function clearGrid() {
+  stop();
+  grid = makeGrid(rows, cols);
+  generation = 0;
+  history = [];
+  popHistory = [];
+  updateCanvas();
+  updateStats();
+  drawChart();
+}
+
+function randomFill() {
+  stop();
+  grid = Array.from({length: rows}, () =>
+    Array.from({length: cols}, () => Math.random() < 0.3 ? 1 : 0)
+  );
+  generation = 0;
+  history = [];
+  popHistory = [];
+  recordFrame();
+  updateCanvas();
+  updateStats();
+  drawChart();
+}
+
+// ---- Game of Life Rules ----
+function countNeighbors(r, c) {
+  let count = 0;
+  const wrap = document.getElementById('wrapCheck').checked;
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      let nr = r + dr, nc = c + dc;
+      if (wrap) {
+        nr = (nr + rows) % rows;
+        nc = (nc + cols) % cols;
+      } else if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) {
+        continue;
+      }
+      count += grid[nr][nc];
+    }
+  }
+  return count;
+}
+
+function step() {
+  const next = makeGrid(rows, cols);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const n = countNeighbors(r, c);
+      if (grid[r][c]) {
+        next[r][c] = (n === 2 || n === 3) ? 1 : 0;
+      } else {
+        next[r][c] = (n === 3) ? 1 : 0;
+      }
+    }
+  }
+  grid = next;
+  generation++;
+  recordFrame();
+  updateCanvas();
+  updateStats();
+  drawChart();
+}
+
+function recordFrame() {
+  history.push(grid.map(row => [...row]));
+  popHistory.push(grid.flat().reduce((s, v) => s + v, 0));
+}
+
+// ---- Playback ----
+function togglePlay() {
+  if (running) stop(); else play();
+}
+
+function play() {
+  if (running) return;
+  if (history.length === 0) recordFrame();
+  remainingGens = Infinity;
+  running = true;
+  document.getElementById('playBtn').innerHTML = '&#9646;&#9646; Pause';
+  tick();
+}
+
+function stop() {
+  running = false;
+  document.getElementById('playBtn').innerHTML = '&#9654; Play';
+  if (timerId) { clearTimeout(timerId); timerId = null; }
+}
+
+let remainingGens = Infinity;
+
+function tick() {
+  if (!running) return;
+  step();
+  remainingGens--;
+  if (remainingGens <= 0) { stop(); return; }
+  timerId = setTimeout(tick, speed);
+}
+
+function runN() {
+  const n = Math.max(1, +document.getElementById('maxGensInput').value || 50);
+  if (history.length === 0) recordFrame();
+  remainingGens = n;
+  running = true;
+  document.getElementById('playBtn').innerHTML = '&#9646;&#9646; Pause';
+  tick();
+}
+
+// ---- Rendering ----
+function updateCanvas() {
+  canvas.width = cols * cellPx;
+  canvas.height = rows * cellPx;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = c * cellPx, y = r * cellPx;
+      ctx.fillStyle = grid[r][c] ? '#00d4aa' : '#1e1e37';
+      ctx.fillRect(x, y, cellPx, cellPx);
+      ctx.strokeStyle = '#2a2a4a';
+      ctx.strokeRect(x + 0.5, y + 0.5, cellPx - 1, cellPx - 1);
+    }
+  }
+}
+
+function updateStats() {
+  const alive = grid.flat().reduce((s, v) => s + v, 0);
+  document.getElementById('genStat').textContent = generation;
+  document.getElementById('aliveStat').textContent = alive;
+  document.getElementById('totalStat').textContent = rows * cols;
+}
+
+function drawChart() {
+  const W = 660, H = 220;
+  chart.width = W;
+  chart.height = H;
+  const c = chartCtx;
+  c.clearRect(0, 0, W, H);
+  c.fillStyle = '#1a1a2e';
+  c.fillRect(0, 0, W, H);
+
+  const padL = 52, padR = 16, padT = 32, padB = 36;
+  const gw = W - padL - padR, gh = H - padT - padB;
+
+  // Title
+  c.fillStyle = '#ccc';
+  c.font = 'bold 13px sans-serif';
+  c.textAlign = 'center';
+  c.fillText('Population Over Generations', W / 2, 18);
+
+  // Empty state
+  if (popHistory.length < 1) {
+    c.fillStyle = '#555';
+    c.font = '12px sans-serif';
+    c.fillText('Run the simulation to see the population chart', W / 2, H / 2);
+    c.textAlign = 'left';
+    return;
+  }
+
+  const maxPop = Math.max(...popHistory, 1);
+  const minPop = Math.min(...popHistory);
+  const avgPop = popHistory.reduce((a, b) => a + b, 0) / popHistory.length;
+  const curPop = popHistory[popHistory.length - 1];
+  const totalGens = popHistory.length - 1;
+
+  // Y-axis nice ticks
+  const yTicks = 5;
+  const yStep = Math.ceil(maxPop / yTicks / 5) * 5 || 1;
+  const yMax = Math.max(yStep * yTicks, maxPop);
+
+  // Horizontal grid lines + Y labels
+  c.textAlign = 'right';
+  c.font = '10px sans-serif';
+  for (let i = 0; i <= yTicks; i++) {
+    const val = Math.round((yMax / yTicks) * i);
+    const y = padT + gh - (i / yTicks) * gh;
+    // grid line
+    c.strokeStyle = i === 0 ? '#3a3a5a' : '#1f1f38';
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(padL, y);
+    c.lineTo(padL + gw, y);
+    c.stroke();
+    // label
+    c.fillStyle = '#777';
+    c.fillText(val, padL - 6, y + 3);
+  }
+
+  // X-axis ticks
+  c.textAlign = 'center';
+  const xTickCount = Math.min(totalGens, 10);
+  if (xTickCount > 0) {
+    const xTickStep = Math.max(1, Math.floor(totalGens / xTickCount));
+    for (let g = 0; g <= totalGens; g += xTickStep) {
+      const x = padL + (g / Math.max(totalGens, 1)) * gw;
+      // tick mark
+      c.strokeStyle = '#1f1f38';
+      c.beginPath();
+      c.moveTo(x, padT);
+      c.lineTo(x, padT + gh);
+      c.stroke();
+      // label
+      c.fillStyle = '#777';
+      c.font = '10px sans-serif';
+      c.fillText(g, x, padT + gh + 14);
+    }
+  }
+
+  // Axes
+  c.strokeStyle = '#3a3a5a';
+  c.lineWidth = 1.5;
+  c.beginPath();
+  c.moveTo(padL, padT);
+  c.lineTo(padL, padT + gh);
+  c.lineTo(padL + gw, padT + gh);
+  c.stroke();
+
+  // Axis titles
+  c.fillStyle = '#888';
+  c.font = '10px sans-serif';
+  c.textAlign = 'center';
+  c.fillText('Generation', padL + gw / 2, H - 4);
+  c.save();
+  c.translate(12, padT + gh / 2);
+  c.rotate(-Math.PI / 2);
+  c.fillText('Alive Cells', 0, 0);
+  c.restore();
+
+  // Average line (dashed)
+  const avgY = padT + gh - (avgPop / yMax) * gh;
+  c.setLineDash([6, 4]);
+  c.strokeStyle = '#ff9f43';
+  c.lineWidth = 1;
+  c.beginPath();
+  c.moveTo(padL, avgY);
+  c.lineTo(padL + gw, avgY);
+  c.stroke();
+  c.setLineDash([]);
+
+  // Min line (dashed)
+  const minY = padT + gh - (minPop / yMax) * gh;
+  c.setLineDash([4, 4]);
+  c.strokeStyle = '#ff4466';
+  c.lineWidth = 1;
+  c.beginPath();
+  c.moveTo(padL, minY);
+  c.lineTo(padL + gw, minY);
+  c.stroke();
+  c.setLineDash([]);
+
+  // Max line (dashed)
+  const maxY = padT + gh - (maxPop / yMax) * gh;
+  c.setLineDash([4, 4]);
+  c.strokeStyle = '#54a0ff';
+  c.lineWidth = 1;
+  c.beginPath();
+  c.moveTo(padL, maxY);
+  c.lineTo(padL + gw, maxY);
+  c.stroke();
+  c.setLineDash([]);
+
+  // Fill under the curve
+  c.beginPath();
+  for (let i = 0; i < popHistory.length; i++) {
+    const x = padL + (i / Math.max(totalGens, 1)) * gw;
+    const y = padT + gh - (popHistory[i] / yMax) * gh;
+    if (i === 0) c.moveTo(x, y);
+    else c.lineTo(x, y);
+  }
+  c.lineTo(padL + (totalGens / Math.max(totalGens, 1)) * gw, padT + gh);
+  c.lineTo(padL, padT + gh);
+  c.closePath();
+  c.fillStyle = 'rgba(0,212,170,0.1)';
+  c.fill();
+
+  // Main line
+  c.strokeStyle = '#00d4aa';
+  c.lineWidth = 2;
+  c.beginPath();
+  for (let i = 0; i < popHistory.length; i++) {
+    const x = padL + (i / Math.max(totalGens, 1)) * gw;
+    const y = padT + gh - (popHistory[i] / yMax) * gh;
+    if (i === 0) c.moveTo(x, y);
+    else c.lineTo(x, y);
+  }
+  c.stroke();
+
+  // Current value dot
+  if (popHistory.length > 0) {
+    const lastX = padL + gw;
+    const lastY = padT + gh - (curPop / yMax) * gh;
+    c.beginPath();
+    c.arc(lastX, lastY, 4, 0, Math.PI * 2);
+    c.fillStyle = '#00d4aa';
+    c.fill();
+    c.strokeStyle = '#fff';
+    c.lineWidth = 1;
+    c.stroke();
+  }
+
+  // Legend box (top-right)
+  const legX = padL + gw - 155, legY = padT + 4;
+  c.fillStyle = 'rgba(15,15,26,0.85)';
+  c.fillRect(legX, legY, 152, 64);
+  c.strokeStyle = '#2a2a4a';
+  c.lineWidth = 1;
+  c.strokeRect(legX, legY, 152, 64);
+
+  c.font = '10px sans-serif';
+  c.textAlign = 'left';
+  const legendItems = [
+    { color: '#00d4aa', label: `Current: ${curPop}`, dash: false },
+    { color: '#ff9f43', label: `Avg: ${avgPop.toFixed(1)}`, dash: true },
+    { color: '#54a0ff', label: `Max: ${maxPop}`, dash: true },
+    { color: '#ff4466', label: `Min: ${minPop}`, dash: true },
+  ];
+  legendItems.forEach((item, i) => {
+    const ly = legY + 12 + i * 14;
+    c.strokeStyle = item.color;
+    c.fillStyle = item.color;
+    c.lineWidth = 2;
+    if (item.dash) c.setLineDash([4, 3]); else c.setLineDash([]);
+    c.beginPath();
+    c.moveTo(legX + 6, ly);
+    c.lineTo(legX + 24, ly);
+    c.stroke();
+    c.setLineDash([]);
+    c.fillStyle = '#ccc';
+    c.fillText(item.label, legX + 28, ly + 3);
+  });
+
+  c.textAlign = 'left';
+}
+
+// ---- Mouse Drawing ----
+canvas.addEventListener('mousedown', (e) => {
+  if (running) return;
+  e.preventDefault();
+  drawing = true;
+  drawVal = e.button === 2 ? 0 : 1;
+  paint(e);
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  if (!drawing || running) return;
+  paint(e);
+});
+
+canvas.addEventListener('mouseup', () => { drawing = false; });
+canvas.addEventListener('mouseleave', () => { drawing = false; });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+function paint(e) {
+  const rect = canvas.getBoundingClientRect();
+  const c = Math.floor((e.clientX - rect.left) / cellPx);
+  const r = Math.floor((e.clientY - rect.top) / cellPx);
+  if (r >= 0 && r < rows && c >= 0 && c < cols) {
+    grid[r][c] = drawVal;
+    updateCanvas();
+    updateStats();
+  }
+}
+
+// ---- Presets ----
+const PRESETS = {
+  glider: [[0,1,0],[0,0,1],[1,1,1]],
+  blinker: [[1,1,1]],
+  toad: [[0,1,1,1],[1,1,1,0]],
+  beacon: [[1,1,0,0],[1,0,0,0],[0,0,0,1],[0,0,1,1]],
+  lwss: [[0,1,0,0,1],[1,0,0,0,0],[1,0,0,0,1],[1,1,1,1,0]],
+  rpentomino: [[0,1,1],[1,1,0],[0,1,0]],
+  pulsar: [
+    [0,0,1,1,1,0,0,0,1,1,1,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [1,0,0,0,0,1,0,1,0,0,0,0,1],
+    [1,0,0,0,0,1,0,1,0,0,0,0,1],
+    [1,0,0,0,0,1,0,1,0,0,0,0,1],
+    [0,0,1,1,1,0,0,0,1,1,1,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,1,1,1,0,0,0,1,1,1,0,0],
+    [1,0,0,0,0,1,0,1,0,0,0,0,1],
+    [1,0,0,0,0,1,0,1,0,0,0,0,1],
+    [1,0,0,0,0,1,0,1,0,0,0,0,1],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,1,1,1,0,0,0,1,1,1,0,0],
+  ],
+  gun: [
+    // Gosper Glider Gun (36x9)
+    ...(function(){
+      const g = Array.from({length:9}, ()=>Array(36).fill(0));
+      const pts = [
+        [4,0],[4,1],[5,0],[5,1],
+        [4,10],[5,10],[6,10],[3,11],[7,11],[2,12],[8,12],[2,13],[8,13],
+        [5,14],[3,15],[7,15],[4,16],[5,16],[6,16],[5,17],
+        [2,20],[3,20],[4,20],[2,21],[3,21],[4,21],[1,22],[5,22],
+        [0,24],[1,24],[5,24],[6,24],
+        [2,34],[3,34],[2,35],[3,35],
+      ];
+      pts.forEach(([r,c])=>{ if(r<9 && c<36) g[r][c]=1; });
+      return g;
+    })(),
+  ],
+};
+
+function loadPreset(name) {
+  stop();
+  clearGrid();
+  const pattern = PRESETS[name];
+  if (!pattern) return;
+  const pr = pattern.length, pc = pattern[0].length;
+  // Ensure grid is big enough
+  if (pr > rows || pc > cols) {
+    rows = Math.max(rows, pr + 4);
+    cols = Math.max(cols, pc + 4);
+    document.getElementById('rowsInput').value = rows;
+    document.getElementById('colsInput').value = cols;
+    grid = makeGrid(rows, cols);
+  }
+  const offR = Math.floor((rows - pr) / 2);
+  const offC = Math.floor((cols - pc) / 2);
+  for (let r = 0; r < pr; r++)
+    for (let c = 0; c < pc; c++)
+      grid[offR + r][offC + c] = pattern[r][c];
+  recordFrame();
+  updateCanvas();
+  updateStats();
+  drawChart();
+}
+
+// ---- Save ----
+function saveFrames(withVideo) {
+  if (history.length === 0) {
+    showToast('Nothing to save — run the simulation first!');
+    return;
+  }
+  const status = document.getElementById('saveStatus');
+  status.textContent = 'Saving...';
+
+  fetch('/save', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      frames: history,
+      cellSize: Math.max(cellPx, 12),
+      video: withVideo,
+      popHistory: popHistory,
+      gridRows: rows,
+      gridCols: cols,
+    }),
+  })
+  .then(r => r.json())
+  .then(d => {
+    if (d.success) {
+      status.textContent = `Saved ${d.frameCount} frames to ${d.runName}/`;
+      showToast(`Saved ${d.frameCount} frames to output/${d.runName}/`);
+    } else {
+      status.textContent = 'Error: ' + d.error;
+    }
+  })
+  .catch(e => { status.textContent = 'Error: ' + e.message; });
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+// ---- Keyboard shortcuts ----
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.code === 'KeyN') step();
+  if (e.code === 'KeyC') clearGrid();
+  if (e.code === 'KeyR') randomFill();
+});
+
+// ---- Init ----
+grid = makeGrid(rows, cols);
+updateCanvas();
+updateStats();
+drawChart();
+window.addEventListener('resize', drawChart);
+</script>
+
+</body>
+</html>
